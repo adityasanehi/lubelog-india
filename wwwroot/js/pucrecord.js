@@ -28,6 +28,31 @@ function configurePUCDatePickers() {
     var weekStart = getGlobalConfig().firstDayOfWeek;
     $("#pucTestDate").datepicker({ format: datePattern, autoclose: true, todayHighlight: true, weekStart: weekStart });
     $("#pucExpiryDate").datepicker({ format: datePattern, autoclose: true, todayHighlight: true, weekStart: weekStart });
+    $("#pucValidityPeriod, #pucTestDate").on("change", updatePUCExpiryDate);
+    $("#pucExpiryDate").on("input changeDate", function () {
+        $("#pucValidityPeriod").val("");
+    });
+}
+
+function updatePUCExpiryDate() {
+    const months = Number($("#pucValidityPeriod").val());
+    if (!months) {
+        return;
+    }
+
+    const testDateInput = $("#pucTestDate");
+    testDateInput.datepicker("update");
+    const expiryDate = testDateInput.datepicker("getDate");
+    if (!expiryDate) {
+        $("#pucExpiryDate").datepicker("update", "");
+        return;
+    }
+
+    const testDay = expiryDate.getDate();
+    expiryDate.setDate(1);
+    expiryDate.setMonth(expiryDate.getMonth() + months + 1, 0);
+    expiryDate.setDate(Math.min(testDay, expiryDate.getDate()));
+    $("#pucExpiryDate").datepicker("update", expiryDate);
 }
 
 function savePUCRecordToVehicle(isEdit) {
@@ -60,23 +85,25 @@ function savePUCRecordToVehicle(isEdit) {
         reminderRecordId: reminderRecordId
     };
 
-    doSavePUC(pucRecordInput, isEdit);
-
-    if (!isEdit && $("#addPUCReminderCheck").is(':checked')) {
-        addReminderForPUC(vehicleId, certificateNumber, expiryDate);
-    }
+    doSavePUC(pucRecordInput, !isEdit && $("#addPUCReminderCheck").is(':checked'));
 }
 
-function doSavePUC(data, isEdit) {
+function doSavePUC(data, addReminder) {
     sloader.show();
     $.post('/Vehicle/SavePUCRecordToVehicleId', data, function (response) {
-        sloader.hide();
         if (response.success) {
+            if (addReminder) {
+                addReminderForPUC(data.vehicleId, data.certificateNumber, data.expiryDate);
+            }
             hideAddPUCRecordModal();
             getVehiclePUCRecords(GetVehicleId().vehicleId);
         } else {
             errorToast(response.message || genericErrorMessage());
         }
+    }).fail(function () {
+        errorToast(genericErrorMessage());
+    }).always(function () {
+        sloader.hide();
     });
 }
 
@@ -86,10 +113,14 @@ function addReminderForPUC(vehicleId, certificateNumber, expiryDate) {
         description: "PUC Renewal" + (certificateNumber ? ": " + certificateNumber : ""),
         date: expiryDate,
         metric: "Date",
-        isRecurring: true,
-        reminderMonthInterval: "OneYear"
+        isRecurring: false
     };
-    $.post('/Vehicle/SaveReminderRecordToVehicleId', reminderData);
+    const showReminderError = () => errorToast(getTranslation("PUC record saved, but the expiry reminder could not be added."));
+    $.post('/Vehicle/SaveReminderRecordToVehicleId', reminderData, function (response) {
+        if (!response.success) {
+            showReminderError();
+        }
+    }).fail(showReminderError);
 }
 
 function deletePUCRecord(pucRecordId) {

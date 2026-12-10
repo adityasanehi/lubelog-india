@@ -26,22 +26,25 @@ namespace CarCareTracker.Controllers
         {
             if (!_userLogic.UserCanEditVehicle(GetUserID(), pucRecord.VehicleId, HouseholdPermission.Edit))
                 return Json(OperationResponse.Failed("Access Denied"));
+            if (!DateTime.TryParse(pucRecord.TestDate, out var testDate) ||
+                !DateTime.TryParse(pucRecord.ExpiryDate, out var expiryDate) || expiryDate.Date < testDate.Date)
+                return Json(OperationResponse.Failed("Enter valid test and expiry dates. The expiry date must be on or after the test date."));
+
             pucRecord.Files = pucRecord.Files.Select(x => new UploadedFiles { Name = x.Name, Location = _fileHelper.MoveFileFromTemp(x.Location, "documents/") }).ToList();
-            if (pucRecord.ReminderRecordId.Any())
-            {
-                foreach (int reminderRecordId in pucRecord.ReminderRecordId)
-                    PushbackRecurringReminderRecordWithChecks(reminderRecordId, DateTime.Parse(pucRecord.ExpiryDate), null);
-            }
-            // When adding a new record, clean up any existing PUC renewal reminders
+            var record = pucRecord.ToPUCRecord(testDate, expiryDate);
+            if (!_pucRecordDataAccess.SavePUCRecordToVehicle(record))
+                return Json(OperationResponse.Failed(StaticHelper.GenericErrorMessage));
+
+            foreach (int reminderRecordId in pucRecord.ReminderRecordId)
+                PushbackRecurringReminderRecordWithChecks(reminderRecordId, expiryDate, null);
+
             if (pucRecord.Id == 0)
             {
                 var existingReminders = _reminderRecordDataAccess.GetReminderRecordsByVehicleId(pucRecord.VehicleId);
                 foreach (var reminder in existingReminders.Where(x => x.Description.StartsWith("PUC Renewal")))
                     _reminderRecordDataAccess.DeleteReminderRecordById(reminder.Id);
             }
-            var record = pucRecord.ToPUCRecord();
-            var result = _pucRecordDataAccess.SavePUCRecordToVehicle(record);
-            return Json(OperationResponse.Conditional(result, string.Empty, StaticHelper.GenericErrorMessage));
+            return Json(OperationResponse.Succeed());
         }
 
         [HttpGet]

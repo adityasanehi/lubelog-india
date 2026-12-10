@@ -26,6 +26,14 @@
                         <input type="text" id="pucTestDate" class="form-control" placeholder="@translator.Translate(userLanguage, "Date of PUC test")" value="@Model.TestDate">
                         <span class="input-group-text"><i class="bi bi-calendar-event"></i></span>
                     </div>
+                    <label for="pucValidityPeriod">@translator.Translate(userLanguage, "Validity Period")</label>
+                    <select id="pucValidityPeriod" class="form-select">
+                        <option value="">@translator.Translate(userLanguage, "Enter expiry date manually")</option>
+                        <option value="3">@translator.Translate(userLanguage, "3 Months")</option>
+                        <option value="6">@translator.Translate(userLanguage, "6 Months")</option>
+                        <option value="12">@translator.Translate(userLanguage, "1 Year")</option>
+                        <option value="36">@translator.Translate(userLanguage, "3 Years")</option>
+                    </select>
                     <label for="pucExpiryDate">@translator.Translate(userLanguage, "Expiry Date")</label>
                     <div class="input-group">
                         <input type="text" id="pucExpiryDate" class="form-control" placeholder="@translator.Translate(userLanguage, "Certificate expiry date")" value="@Model.ExpiryDate">
@@ -50,7 +58,7 @@
                         <div class="form-check mt-1">
                             <input class="form-check-input" type="checkbox" value="" id="addPUCReminderCheck" checked>
                             <label class="form-check-label" for="addPUCReminderCheck">
-                                @translator.Translate(userLanguage, "Add Reminder") <small class="text-muted">(@translator.Translate(userLanguage, "recommended - PUC expires every 12 months"))</small>
+                                @translator.Translate(userLanguage, "Remind me when this certificate expires")
                             </label>
                         </div>
                     }
