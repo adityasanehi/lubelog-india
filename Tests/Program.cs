@@ -24,6 +24,7 @@ public static class Checks
             await Task.Delay(100);
         }
         var vehicle = (await Post(api, "/api/vehicles/add", new { year = 2026, make = "Workshop", model = "Test", identifier = "LicensePlate", licensePlate = "TEST", fuelType = "Gasoline" }))["additionalData"]!["vehicleId"]!.GetValue<int>();
+        await ComplianceChecks(api, vehicle);
         async Task<int> Supply(int v, decimal quantity = 2) => (await Post(api, $"/api/vehicle/supplyrecords/add?vehicleId={v}", new { date = "2026-11-13", description = "Test part", partQuantity = quantity, cost = 200 }))["additionalData"]!["recordId"]!.GetValue<int>();
         using (var denied = new HttpClient { BaseAddress = api.BaseAddress })
         {
@@ -79,6 +80,41 @@ public static class Checks
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         Assert(response.IsSuccessStatusCode && body["success"]?.GetValue<bool>() == true, "API write failed: " + body);
         return body;
+    }
+
+    static async Task ComplianceChecks(HttpClient api, int vehicle)
+    {
+        const string pucPath = "/api/vehicle/pucrecords";
+        const string insurancePath = "/api/vehicle/insurancerecords";
+        var query = $"?vehicleId={vehicle}";
+        var testDate = "2026-08-31";
+        var puc = new { testDate, validityMonths = 6, certificateNumber = "TEST-PUC", tags = new[] { "fixture" } };
+        var preview = await Post(api, pucPath + query + "&dryRun=true", puc);
+        Assert(preview["additionalData"]!["expiryDate"]!.ToString() == "2027-02-28", "PUC month-end calculation failed");
+        Assert(JsonNode.Parse(await api.GetStringAsync(pucPath + query))!.AsArray().Count == 0, "PUC dry run persisted a record");
+
+        var saved = await Post(api, pucPath + query, puc);
+        var id = saved["additionalData"]!["recordId"]!.GetValue<int>();
+        using var invalid = await api.PutAsJsonAsync($"{pucPath}/{id}{query}", new { expiryDate = "2026-08-30" });
+        Assert(invalid.StatusCode == System.Net.HttpStatusCode.BadRequest, "PUC accepted expiry before the test");
+        using var edited = await api.PutAsJsonAsync($"{pucPath}/{id}{query}", new { notes = "Edited PUC" });
+        Assert(edited.IsSuccessStatusCode, "PUC edit failed");
+        var record = JsonNode.Parse(await api.GetStringAsync(pucPath + query))![0]!;
+        Assert(record["expiryDate"]!.ToString() == "2027-02-28" && record["certificateNumber"]!.ToString() == "TEST-PUC" &&
+            record["tags"]![0]!.ToString() == "fixture" && record["notes"]!.ToString() == "Edited PUC", "PUC edit lost existing fields");
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var insurance = await Post(api, insurancePath + query, new { startDate = today.AddYears(-1), expiryDate = today, policyType = "ThirdParty", premium = 200m });
+        var insuranceId = insurance["additionalData"]!["recordId"]!.GetValue<int>();
+        var policy = JsonNode.Parse(await api.GetStringAsync(insurancePath + query))![0]!;
+        Assert(policy["policyType"]!.ToString() == "ThirdParty" && policy["expiry"]!["status"]!.ToString() == "expires_today" &&
+            policy["expiry"]!["daysUntilExpiry"]!.GetValue<int>() == 0, "Insurance expiry check disagrees with the policy dates");
+        using var viewOnly = new HttpClient { BaseAddress = api.BaseAddress };
+        viewOnly.DefaultRequestHeaders.Add("x-api-key", "workshop-view-only");
+        using var denied = await viewOnly.PutAsJsonAsync($"{insurancePath}/{insuranceId}{query}&dryRun=true", new { premium = 1 });
+        Assert(denied.StatusCode == System.Net.HttpStatusCode.Forbidden, "Insurance dry run bypassed edit permission");
+        Assert((await viewOnly.GetAsync(insurancePath + query)).IsSuccessStatusCode, "View key cannot read insurance");
+        Console.WriteLine("PASS: PUC calendar expiry, dry-run, date validation, partial edits, insurance expiry status and key permissions");
     }
 
     static void Unit()
@@ -161,6 +197,28 @@ public static class Checks
             var read = await Call("get_record_by_id", new { recordType = "service", recordId = existingId });
             Assert(read.ToJsonString().Contains("Workshop test"), "Auth passthrough did not read fixture");
             if (mode != "x-api-key") continue;
+            // Either repository can deploy first. Set CHECK_COMPLIANCE_MCP=1 to require the paired tools.
+            if (Environment.GetEnvironmentVariable("CHECK_COMPLIANCE_MCP") == "1" ||
+                tools.Any(x => x!["name"]!.ToString() == "get_puc_records"))
+            {
+                static JsonNode Result(JsonNode result) => JsonNode.Parse(result["content"]![0]!["text"]!.GetValue<string>())!;
+                var preview = Result(await Call("add_puc_record", new { vehicleId = vehicle, testDate = "2026-12-07", validityMonths = 6, dryRun = true }));
+                Assert(preview["additionalData"]!["expiryDate"]!.ToString() == "2027-06-07", "PUC MCP expiry calculation failed");
+                var savedPuc = Result(await Call("add_puc_record", new { vehicleId = vehicle, testDate = "2026-12-07", validityMonths = 6 }));
+                var pucId = savedPuc["additionalData"]!["recordId"]!.GetValue<int>();
+                await Call("update_puc_record", new { vehicleId = vehicle, recordId = pucId, testCenter = "MCP test centre" });
+                var certificates = Result(await Call("get_puc_records", new { vehicleId = vehicle })).AsArray();
+                var certificate = certificates.Single(x => x!["id"]!.GetValue<int>() == pucId)!;
+                Assert(certificate["testCenter"]!.ToString() == "MCP test centre" && certificate["expiryDate"]!.ToString() == "2027-06-07", "PUC MCP edit lost data");
+
+                var savedInsurance = Result(await Call("add_insurance_record", new { vehicleId = vehicle, startDate = "2026-12-07", expiryDate = "2027-12-07", insurerName = "MCP policy" }));
+                var insuranceId = savedInsurance["additionalData"]!["recordId"]!.GetValue<int>();
+                await Call("update_insurance_record", new { vehicleId = vehicle, recordId = insuranceId, premium = 450 });
+                var policies = Result(await Call("get_insurance_records", new { vehicleId = vehicle })).AsArray();
+                var policy = policies.Single(x => x!["id"]!.GetValue<int>() == insuranceId)!;
+                Assert(policy["insurerName"]!.ToString() == "MCP policy" && policy["premium"]!.GetValue<int>() == 450 && policy["expiry"] != null, "Insurance MCP edit or check failed");
+                Console.WriteLine("PASS: Insurance and PUC MCP tools against the app API");
+            }
             foreach (var tool in tools.Where(x => x!["name"]!.ToString().StartsWith("add_") || x["name"]!.ToString().StartsWith("update_") || x["name"]!.ToString() == "attach_document_to_record"))
                 Assert(tool!["inputSchema"]?["properties"]?["dryRun"] != null, "Write tool lacks dryRun");
             var dryWrites = new (string name, object args, string path)[]

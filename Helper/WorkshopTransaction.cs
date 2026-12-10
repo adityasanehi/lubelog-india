@@ -6,17 +6,18 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace CarCareTracker.Helper;
 
-// One transaction owns the record, stock and both requisition histories.
+// Keep record updates and any associated writes in one transaction.
 public sealed class WorkshopTransaction : IDisposable
 {
     private readonly LiteDatabase? lite;
     private readonly NpgsqlConnection? pg;
     private readonly NpgsqlTransaction? transaction;
     private bool completed;
-    private static readonly HashSet<string> Tables = ["servicerecords", "collisionrecords", "upgraderecords", "supplyrecords", "odometerrecords", "equipmentrecords"];
+    private static readonly HashSet<string> Tables = ["servicerecords", "collisionrecords", "upgraderecords", "supplyrecords", "odometerrecords", "equipmentrecords", "insurancerecords", "pucrecords"];
 
-    public WorkshopTransaction(IConfiguration config, ILiteDBHelper helper)
+    public WorkshopTransaction(IConfiguration config, ILiteDBHelper helper, string lockTable = "supplyrecords")
     {
+        CheckTable(lockTable);
         var connection = config["POSTGRES_CONNECTION"];
         if (string.IsNullOrWhiteSpace(connection))
         {
@@ -24,8 +25,8 @@ public sealed class WorkshopTransaction : IDisposable
             if (!lite.BeginTrans()) throw new InvalidOperationException("Could not start workshop transaction");
             try
             {
-                // Acquire the stock collection's write lock before reading any balances.
-                lite.GetCollection<SupplyRecord>("supplyrecords").Query().ForUpdate().Limit(1).ToList();
+                // Acquire the collection's write lock before reading values to modify.
+                lite.GetCollection(lockTable).Query().ForUpdate().Limit(1).ToList();
             }
             catch { lite.Rollback(); throw; }
         }

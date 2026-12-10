@@ -26,6 +26,8 @@ namespace CarCareTracker.Controllers
         private readonly ISupplyRecordDataAccess _supplyRecordDataAccess;
         private readonly IPlanRecordDataAccess _planRecordDataAccess;
         private readonly IEquipmentRecordDataAccess _equipmentRecordDataAccess;
+        private readonly IInsuranceRecordDataAccess _insuranceRecordDataAccess;
+        private readonly IPUCRecordDataAccess _pucRecordDataAccess;
         private readonly IUserAccessDataAccess _userAccessDataAccess;
         private readonly IUserRecordDataAccess _userRecordDataAccess;
         private readonly IExtraFieldDataAccess _extraFieldDataAccess;
@@ -59,6 +61,8 @@ namespace CarCareTracker.Controllers
             ISupplyRecordDataAccess supplyRecordDataAccess,
             IPlanRecordDataAccess planRecordDataAccess,
             IEquipmentRecordDataAccess equipmentRecordDataAccess,
+            IInsuranceRecordDataAccess insuranceRecordDataAccess,
+            IPUCRecordDataAccess pucRecordDataAccess,
             IUserAccessDataAccess userAccessDataAccess,
             IUserRecordDataAccess userRecordDataAccess,
             IExtraFieldDataAccess extraFieldDataAccess,
@@ -87,6 +91,8 @@ namespace CarCareTracker.Controllers
             _supplyRecordDataAccess = supplyRecordDataAccess;
             _planRecordDataAccess = planRecordDataAccess;
             _equipmentRecordDataAccess = equipmentRecordDataAccess;
+            _insuranceRecordDataAccess = insuranceRecordDataAccess;
+            _pucRecordDataAccess = pucRecordDataAccess;
             _userAccessDataAccess = userAccessDataAccess;
             _userRecordDataAccess = userRecordDataAccess;
             _extraFieldDataAccess = extraFieldDataAccess;
